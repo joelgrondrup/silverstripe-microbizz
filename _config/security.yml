@@ -1,0 +1,12 @@
+---
+Name: microbizz-security
+---
+SilverStripe\Core\Injector\Injector:
+  Psr\SimpleCache\CacheInterface.microbizzActivation:
+    factory: SilverStripe\Core\Cache\CacheFactory
+    constructor:
+      namespace: "microbizzActivation"
+      defaultLifetime: 1800
+      # The CMS (where activation starts) and Microbizz's negotiate request read in
+      # different versioned modes; a versioned cache would keep them apart.
+      disable-container: true

@@ -23,8 +23,17 @@ class MicrobizzController extends ContentController
 
     public function webhook(){
 
+        // Webhooks change data in Microbizz from what they are sent, so only Microbizz's
+        // own servers may send them (MicrobizzSecurity.allowed_webhook_sources).
+        $ip = $this->getRequest()->getIP();
+
+        if (!MicrobizzSecurity::isAllowedWebhookSource($ip)) {
+            error_log('Microbizz webhook refused from ' . $ip . ' (not in MicrobizzSecurity.allowed_webhook_sources)');
+            return $this->httpError(403);
+        }
+
         $params = $this->getRequest()->params();
-        
+
         $id = isset($params['ID']) ? $params['ID'] : false;
         $otherId = isset($params['OtherID']) ? $params['OtherID'] : false;
 
@@ -230,28 +239,36 @@ class MicrobizzController extends ContentController
             return $this->httpError(404);
         }
 
-        error_log(json_encode($_POST));
-
+        // Never log what Microbizz sends here (the access token), nor the secret key.
         $endpoint = isset($_POST["endpoint"]) ? $_POST["endpoint"] : false;
         $contract = isset($_POST["contract"]) ? $_POST["contract"] : false;
         $accesstoken = isset($_POST["accesstoken"]) ? $_POST["accesstoken"] : false;
         $challenge = isset($_POST["challenge"]) ? $_POST["challenge"] : false;
 
-        error_log($endpoint);
-        error_log($contract);
-        error_log($accesstoken);
-        error_log($challenge);
+        // Negotiate replaces the endpoint that every API call sends the username and
+        // password to. Accept it only right after an administrator started an activation
+        // in the CMS, and only for an https endpoint at Microbizz.
+        if (!MicrobizzSecurity::isActivationPending((int)$MicrobizzApplication->ID)) {
+            error_log('Microbizz negotiate refused for application ' . $MicrobizzApplication->ID . ' from ' . $this->getRequest()->getIP() . ': no activation started in the CMS');
+            return $this->httpError(403);
+        }
+
+        if ($endpoint !== false && !MicrobizzSecurity::isMicrobizzEndpoint($endpoint)) {
+            error_log('Microbizz negotiate refused for application ' . $MicrobizzApplication->ID . ': endpoint is not https on microbizz.dk');
+            return $this->httpError(403);
+        }
 
         if ($endpoint !== false && $contract !== false && $accesstoken !== false && $challenge !== false) {
-            
+
             $MicrobizzApplication->EndPoint = $endpoint;
             $MicrobizzApplication->Contract = $contract;
             $MicrobizzApplication->AccessToken = $accesstoken;
 
             $MicrobizzApplication->write();
-            error_log("Negotiate script succeded");
-            error_log($challenge . $MicrobizzApplication->SecretKey);
-            error_log(sha1($challenge . $MicrobizzApplication->SecretKey));
+
+            MicrobizzSecurity::clearActivationPending((int)$MicrobizzApplication->ID);
+
+            error_log("Negotiate succeeded for application " . $MicrobizzApplication->ID . " (contract " . $contract . ")");
 
             return sha1($challenge . $MicrobizzApplication->SecretKey);
 

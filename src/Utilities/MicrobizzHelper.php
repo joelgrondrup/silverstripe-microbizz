@@ -49,6 +49,9 @@ class MicrobizzHelper {
 
         $targetUrl = !empty(Environment::getEnv('MICROBIZZ_TARGET_URL')) ? Environment::getEnv('MICROBIZZ_TARGET_URL') : 'https://system.microbizz.dk/appconnect/';
 
+        // Microbizz calls negotiate next; it is only accepted for a while after this.
+        \JoelGrondrup\Microbizz\MicrobizzSecurity::markActivationPending((int) $microbizzApplication->ID);
+
         return $targetUrl . '?request=' . json_encode($requestData);
     }
 
