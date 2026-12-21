@@ -43,14 +43,14 @@ class MicrobizzController extends ContentController
 
         if (!$microbizzApplication) {
             error_log('Microbizz application not found');
-            return $this->httpError(200);
+            return $this->webhookAnswer(false, 'application not found');
         }
 
         $microbizzHook = MicrobizzHook::get_by_id($otherId);
 
         if (!$microbizzHook) {
             error_log('Microbizz hook not found');
-            return $this->httpError(200);
+            return $this->webhookAnswer(false, 'hook not found');
         }
 
         $microbizzEvent = MicrobizzEvent::create();
@@ -75,6 +75,13 @@ class MicrobizzController extends ContentController
         }
 
         $microbizzEvent->write();
+
+        $answer = $this->webhookAnswer(true);
+
+        // Microbizz sends its webhooks one at a time and waits for each answer, so a
+        // slow handler holds up every webhook queued after it. Answer now and let the
+        // handler run afterwards. The event is saved, so nothing is lost if it fails.
+        $this->answerNow($answer);
 
         if (!empty($microbizzHook->Handle)){
 
@@ -106,6 +113,53 @@ class MicrobizzController extends ContentController
             error_log('MicrobizzWebhook reached, but no handle was fired');
         }
 
+        return $answer;
+
+    }
+
+    /**
+     * The JSON body a webhook answers with. Microbizz logs "Couldn't parse response"
+     * for an answer that is not JSON, an empty one included.
+     */
+    private function webhookAnswer(bool $status, ?string $description = null): string
+    {
+        $this->getResponse()->addHeader('Content-Type', 'application/json');
+
+        $answer = ['status' => $status];
+
+        if ($description !== null) {
+            $answer['description'] = $description;
+        }
+
+        return json_encode($answer);
+    }
+
+    /**
+     * Sends $body to the caller now and keeps the request running. Only PHP-FPM can
+     * end a response early; elsewhere this does nothing and the body is returned
+     * the normal way.
+     */
+    private function answerNow(string $body): bool
+    {
+        if (!function_exists('fastcgi_finish_request') || headers_sent()) {
+            return false;
+        }
+
+        // Nobody waits from here on: keep going if the caller hangs up.
+        ignore_user_abort(true);
+        set_time_limit(180);
+
+        // Anything printed so far would break the JSON.
+        while (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+
+        http_response_code(200);
+        header('Content-Type: application/json');
+        header('Content-Length: ' . strlen($body));
+        echo $body;
+
+        return fastcgi_finish_request();
     }
 
     public function interface(){
