@@ -125,7 +125,8 @@ class MicrobizzController extends ContentController
     {
         $this->getResponse()->addHeader('Content-Type', 'application/json');
 
-        $answer = ['status' => $status];
+        // Microbizz documents the answer as {"status":1}; send an int, not a JSON boolean.
+        $answer = ['status' => $status ? 1 : 0];
 
         if ($description !== null) {
             $answer['description'] = $description;
